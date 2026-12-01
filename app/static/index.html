@@ -22,7 +22,7 @@
       <div class="nav-item disabled" title="Planned for a later milestone"><span class="nav-icon">≋</span> Spectrum viewer <span class="soon">SOON</span></div>
       <div class="nav-item disabled" title="Planned for a later milestone"><span class="nav-icon">◷</span> Analysis history <span class="soon">SOON</span></div>
       <div class="sidebar-bottom">
-        <div class="project-chip"><span class="status-light"></span> LOCAL RESEARCH DEMO</div>
+        <div class="project-chip"><span class="status-light"></span> LOCAL RESEARCH WORKSPACE</div>
         <p>Senior Independent Study<br>Chemistry × Computer Science</p>
         <small>Prototype 0.1.0</small>
       </div>
@@ -31,35 +31,36 @@
     <main class="main-content">
       <header class="topbar">
         <div class="breadcrumbs">Workspace <span>/</span> <strong>Network Explorer</strong></div>
-        <div class="topbar-right"><span class="demo-tag">● SYNTHETIC DATA</span><span class="avatar" aria-label="Wooster project">W</span></div>
+        <div class="topbar-right"><span class="demo-tag" id="datasetBadge">● SYNTHETIC DATA</span><span class="avatar" aria-label="Wooster project">W</span></div>
       </header>
       <div class="page-content">
         <div class="heading-row">
           <div><div class="eyebrow">MOLECULAR NETWORK EXPLORER</div><h1>Explore spectral relationships<span class="period">.</span></h1><p class="lead">Investigate feature-level connections, explore similarity thresholds, and inspect underlying metadata.</p></div>
-          <button class="button-primary" id="exportBtn" type="button"><span>⇩</span> Export network JSON</button>
+          <div class="dataset-controls"><label for="datasetMode">Dataset</label><select id="datasetMode"><option value="experimental">Experimental</option><option value="synthetic">Synthetic demo</option></select><button class="button-primary" id="exportBtn" type="button"><span>⇩</span> Export network JSON</button></div>
         </div>
-        <div class="notice" role="status"><strong>Demo environment</strong> · All features and edge weights are synthetic. No MS-DIAL files have been imported and no experimental MS/MS cosine scores have been calculated.</div>
+        <div class="notice" id="datasetNotice" role="status"><strong>Demo environment</strong> · All features and edge weights are synthetic. No MS-DIAL files have been imported and no experimental MS/MS cosine scores have been calculated.</div>
         <section class="stats-grid" aria-label="Graph summary">
           <div class="stat-card"><small>MOLECULAR FEATURES</small><strong id="statFeatures">—</strong><span>Includes isolated features</span></div>
-          <div class="stat-card"><small>VISIBLE RELATIONSHIPS</small><strong id="statEdges">—</strong><span>Above similarity cutoff</span></div>
+          <div class="stat-card"><small>RETAINED RELATIONSHIPS</small><strong id="statEdges">—</strong><span>Above similarity cutoff</span></div>
           <div class="stat-card"><small>CONNECTED COMPONENTS</small><strong id="statComponents">—</strong><span>At current threshold</span></div>
-          <div class="stat-card"><small>ANNOTATION CANDIDATES</small><strong id="statAnnotated">—</strong><span>Illustrative, unconfirmed</span></div>
+          <div class="stat-card"><small>ANNOTATION CANDIDATES</small><strong id="statAnnotated">—</strong><span>Candidate labels, unconfirmed</span></div>
         </section>
         <section class="workspace-grid" aria-label="Network and details">
           <div class="graph-panel">
-            <div class="panel-header"><div><h2>Feature relationship network</h2><p>Node = feature · Edge = illustrative weighted relationship</p></div><button class="button-outline" id="resetViewBtn" type="button">↗ Fit view</button></div>
+            <div class="panel-header"><div><h2>Feature relationship network</h2><p>Node = feature · Edge = retained relationship</p></div><button class="button-outline" id="resetViewBtn" type="button">↗ Fit view</button></div>
             <div class="toolbar">
-              <label class="threshold-control" for="similaritySlider"><span>Minimum edge weight</span><strong id="thresholdValue">0.60</strong></label>
-              <input id="similaritySlider" type="range" min="0.30" max="0.95" step="0.05" value="0.60" aria-label="Minimum illustrative edge weight">
+              <label class="threshold-control" for="similaritySlider"><span>Minimum score</span><strong id="thresholdValue">0.60</strong></label>
+              <input id="similaritySlider" type="range" min="0.30" max="0.95" step="0.05" value="0.60" aria-label="Minimum retained relationship score">
               <div class="divider-v"></div>
-              <label for="nodeSearch" class="visually-hidden">Find feature by identifier</label><input id="nodeSearch" class="search" type="search" placeholder="Find feature ID…" autocomplete="off">
+              <label for="nodeSearch" class="visually-hidden">Find feature by identifier</label><input id="nodeSearch" class="search" type="search" placeholder="Feature ID or annotation…" autocomplete="off">
             </div>
-            <div id="network" role="img" aria-label="Interactive synthetic feature network, select a node or edge for details"><div class="graph-loading">Loading interactive network…</div></div>
+            <div class="search-results" id="searchResults" hidden></div><div id="graphSummary" class="graph-summary" aria-live="polite"></div><div class="graph-area"><div id="network" aria-label="Interactive feature network, select a node or edge for details"><div class="graph-loading">Loading interactive network…</div></div><div id="nodeHover" class="node-hover" hidden></div></div>
             <div class="graph-footer"><div class="legend"><span><i class="dot annotated"></i> Candidate annotation</span><span><i class="dot unknown"></i> Unannotated feature</span><span><i class="legend-line"></i> Weighted relationship</span></div><small>Drag nodes · Scroll to zoom · Tap to inspect</small></div>
           </div>
           <aside class="detail-panel" aria-label="Selection details">
             <div class="panel-header"><div><h2>Inspector</h2><p>Node and edge information</p></div><span class="inspector-icon">⌘</span></div>
             <div id="details" class="details-content"><div class="empty-inspector"><div class="empty-icon">◎</div><h3>Nothing selected</h3><p>Select a node or relationship in the graph to inspect its details.</p></div></div>
+            <section class="comparison" aria-label="Selected features"><h3>Compare features</h3><p id="comparisonHint">Next selection: A (red)</p><div id="comparisonA" class="comparison-slot slot-a">A — Select a feature</div><div id="comparisonB" class="comparison-slot slot-b">B — Select a feature</div><div id="comparisonEvidence" class="comparison-evidence"></div><button type="button" class="button-outline" id="clearComparison">Clear comparison</button><p class="comparison-note">Metadata and retained relationship only. Full spectrum plots are planned.</p></section>
           </aside>
         </section>
         <footer class="footnote">Developed for the College of Wooster Senior Independent Study · Proof of concept only · No identification claims</footer>
