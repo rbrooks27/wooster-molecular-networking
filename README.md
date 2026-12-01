@@ -2,7 +2,7 @@
 
 An early software prototype for the **College of Wooster Senior Independent Study** in Chemistry and Computer Science.
 
-**Status: Proof of concept.** The included dataset and all graph weights are **synthetic**. The application does not yet import MS-DIAL exports, compute experimental MS/MS similarity, or identify chemicals.
+**Status: Experimental backend, synthetic website.** The offline pipeline imports verified MS-DIAL exports, calculates spectral similarity and constructs experimental graphs. The browser still displays synthetic data. No chemical identification is performed.
 
 ## What works now
 
@@ -124,3 +124,36 @@ These results are candidate relationships, not confirmed chemical identities.
 
 Run `WOOSTER_TEST_DATA="$PWD/data" python -m pytest -v` to include the real-data
 regression tests. The experimental data and generated outputs remain Git-ignored.
+
+### Experimental graph construction (offline)
+
+After generating `data/candidate_edges.json`, run:
+
+```bash
+python -m app.experimental_network \
+  --table data/GnpsTable_0_202611191518.txt \
+  --mgf data/GnpsMgf_0_202611191518.mgf \
+  --candidates data/candidate_edges.json \
+  --benchmark data/gnps_b894e53d_benchmark.json \
+  --output data/experimental_network.json
+```
+
+The candidate artifact must match the imported source hashes and provenance.
+The graph builder checks unique canonical endpoints, score thresholds, fragment
+indices, original peak masses, mass errors and summed score contributions.
+These checks do not independently recalculate the preprocessing or cosine scores.
+It ranks candidate neighbors once, retains reciprocal top-K edges (default 10),
+then removes the weakest edges within oversized components until each contains
+at most 100 nodes. Ties are resolved by lexical feature identifiers. These
+are documented Wooster rules, not verified exact GNPS implementation parity.
+Use `--top-k` and `--max-component-size` to change graph construction without
+rescoring. All feature nodes remain, including features with no MS/MS.
+
+The export contains `metadata`, `stats`, `nodes`, and `edges`, with source
+provenance, candidate-artifact hash, graph settings and matched-fragment evidence.
+MS-DIAL candidate annotation counts are not GNPS spectral-library hit counts.
+The optional GNPS benchmark is consulted after graph construction; agreement is
+not a measure of chemical identification accuracy. The saved candidate floor
+limits which relationships can be recovered without rescoring. Graph construction
+runtime excludes import, scoring, benchmark comparison and JSON serialization.
+The website still serves the synthetic demo until the next integration checkpoint.
