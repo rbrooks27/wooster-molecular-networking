@@ -75,3 +75,17 @@ The edge values are intentionally **not** calculated from MS/MS spectra. Filteri
 
 
 
+
+## Experimental import checkpoint
+
+The website remains in synthetic-demo mode. The independent importer currently supports the exact MS-DIAL 5 GNPS-ready TSV/MGF export dialect; it is not a general raw MS data parser. Place the two matched export files in a local ignored `data/` directory. Do not commit research inputs.
+
+```bash
+python -m app.importers.msdial \
+  --table data/GnpsTable_0_202611191518.txt \
+  --mgf data/GnpsMgf_0_202611191518.mgf
+```
+
+The importer validates unique feature IDs, exact `Alignment ID`/`SCANS` joins, MS/MS flags, adducts, precursor m/z and RT agreement (0.001 Da and 0.001 min export-rounding checks, not spectral matching tolerances), and finite nonnegative intensities. It preserves candidate annotations and sample abundance values, retains features lacking MS/MS, records SHA-256 digests of source bytes, and stores fragment arrays in memory. The input files are not modified. Embedded spectral text in the table is not copied into memory; the MGF is the authoritative fragment source for this adapter. No chemical identification or spectral scoring is performed.
+
+Run normal tests with `python -m pytest -v`. Run the optional real-data regression with `WOOSTER_TEST_DATA="$PWD/data" python -m pytest -v` using the named calibration exports. Acquisition metadata and validated standard identities are not yet supplied. Future adapters must be validated separately.

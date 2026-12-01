@@ -10,3 +10,5 @@ __pycache__/
 dist/
 build/
 !app/static/
+# Local research inputs and generated analyses (not committed)
+/data/
