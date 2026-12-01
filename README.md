@@ -156,4 +156,27 @@ The optional GNPS benchmark is consulted after graph construction; agreement is
 not a measure of chemical identification accuracy. The saved candidate floor
 limits which relationships can be recovered without rescoring. Graph construction
 runtime excludes import, scoring, benchmark comparison and JSON serialization.
-The website still serves the synthetic demo until the next integration checkpoint.
+### Experimental website (local)
+
+Generate `data/experimental_network.json` with the command above, then run
+`python -m uvicorn app.main:app --host 127.0.0.1 --port 8000` and open
+`http://127.0.0.1:8000`. The browser defaults to Experimental if the artifact
+exists; the Synthetic demo is still selectable. Set `WOOSTER_NETWORK_FILE` to
+load a different trusted local graph artifact. No data upload or remote job
+submission is required. The browser still uses the existing pinned Cytoscape.js
+CDN dependency, so interactive graph rendering needs access to that asset.
+
+The experimental API is `/api/experimental/network` and its JSON export is
+`/api/experimental/network/export`. Optional `min_similarity` must be at or above
+the saved candidate floor. This filters retained edges only, not raw spectra,
+and does not rerank neighbors or recover removed edges. All feature records are
+retained in the API/export; the graph initially shows connected nodes and search
+can select isolates. Counts refer to the complete filtered graph, not just the
+rendered nodes. Benchmark metrics and `build_stats` describe the original saved
+network, while current degree, component membership and edge counts reflect the
+view. The comparison slots inspect metadata and saved matched-fragment evidence;
+full spectral plots, arbitrary pair rescoring and persistent tabs are future work.
+
+Run `WOOSTER_TEST_DATA="$PWD/data" python -m pytest -v` after graph generation
+for real-data regressions, including the experimental API. This is a local
+research prototype, not an authenticated public service.
