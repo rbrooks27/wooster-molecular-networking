@@ -1,84 +1,49 @@
-# Wooster Molecular Networking (Prototype)
+# Wooster Molecular Networking
 
-An early software prototype for the **College of Wooster Senior Independent Study** in Chemistry and Computer Science.
+A local, experimental molecular-networking platform developed for a Chemistry and Computer Science Senior Independent Study at The College of Wooster. The project connects processed LC-HRMS/MS data to transparent spectral comparisons, feature-based networks, and an interactive interface for chemical researchers.
 
-**Status: Experimental backend, synthetic website.** The offline pipeline imports verified MS-DIAL exports, calculates spectral similarity and constructs experimental graphs. The browser still displays synthetic data. No chemical identification is performed.
+**Status: working research prototype (core MVP).** The December 1, 2026 sprint reached the project's proposed 50% weighted implementation milestone. Real experimental data are supported end to end, and a separate synthetic demo remains available. The platform is not a validated chemical identification system or a production service.
 
-## What works now
+## Implemented capabilities
 
-- Interactive molecular-feature graph with [Cytoscape.js](https://js.cytoscape.org/)
-- Python [FastAPI](https://fastapi.tiangolo.com/) backend and [NetworkX](https://networkx.org/) graph model
-- Adjustable threshold for **illustrative** edge weights
-- Clickable nodes/edges with metadata inspector
-- Search for feature IDs, zoom/drag/fit graph
-- JSON export with threshold, graph data, and provenance disclaimer
-- Automated API tests
+- Validated MS-DIAL 5 GNPS-ready feature-table and MGF import, including exact feature-to-spectrum joins, retention time, precursor m/z, adducts, sample abundances, and missing-MS/MS records.
+- Independent standard and modified cosine scoring, deterministic peak matching, spectral preprocessing, and matched-fragment evidence.
+- Weighted, undirected NetworkX graphs with mutual Top-K filtering, component-size limits, and explicit singleton features (no artificial self-loops).
+- FastAPI and Cytoscape.js experimental network explorer: threshold filtering, feature search, node/edge inspection, hover metadata, red/blue comparison slots, and JSON export.
+- Input hashes, algorithm parameters, and graph provenance, plus optional comparison against a GNPS reference network.
+- Automated unit, regression, and API tests, including optional real-data tests.
 
-## Windows setup (Git Bash + VS Code)
+## Quick start
 
-Requires Python 3.10+ and internet access to load the browser's Cytoscape.js library from jsDelivr.
+Python 3.10+ is required; the sprint was locally verified using Python 3.13.5. Run from the repository root. The browser uses Cytoscape.js 3.30.4 from jsDelivr, so internet access to that asset is required for interactive graph rendering.
 
 ```bash
+git clone https://github.com/rbrooks27/wooster-molecular-networking.git
 cd wooster-molecular-networking
 python -m venv .venv
-source .venv/Scripts/activate
+# WSL / Linux / macOS:
+source .venv/bin/activate
+# Windows Git Bash instead: source .venv/Scripts/activate
 python -m pip install -r requirements-dev.txt
-python -m uvicorn app.main:app --reload
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-Open **http://127.0.0.1:8000** for the website or **http://127.0.0.1:8000/docs** for the API documentation.
+Open [the explorer](http://127.0.0.1:8000) or [API documentation](http://127.0.0.1:8000/docs). Without an experimental graph artifact, the website defaults to the synthetic demo. If a trusted experimental artifact exists, it defaults to Experimental. Stop the server with Ctrl+C.
 
-If you downloaded this project as a ZIP instead of cloning a GitHub repository, unzip it and run the same setup commands starting at `cd wooster-molecular-networking`.
+## Reproduce the experimental workflow
 
-### Run tests
-
-```bash
-python -m pytest -q
-```
-
-## Project structure
+The original MS-DIAL 5.5.250530 GNPS-ready calibration-standard exports and derived analytical files are kept locally. They are not bundled with the repository. Obtain the matched inputs through authorized research access; do not commit research data.
 
 ```text
-wooster-molecular-networking/
-├── app/
-│   ├── __init__.py
-│   ├── main.py               # FastAPI entrypoint and network/export endpoints
-│   ├── network.py            # NetworkX synthetic graph and feature metadata
-│   └── static/
-│       ├── index.html        # UI
-│       ├── styles.css        # Styling
-│       └── app.js            # Cytoscape.js graph interaction
-├── tests/
-│   └── test_app.py
-├── requirements.txt
-├── requirements-dev.txt
-├── .gitignore
-└── README.md
+data/                                  # Git-ignored
+├── GnpsTable_0_202611191518.txt          # Original feature table
+├── GnpsMgf_0_202611191518.mgf            # Original fragment spectra
+├── gnps_b894e53d_benchmark.json          # Optional GNPS reference
+├── candidate_edges.json                # Generated by scoring
+└── experimental_network.json           # Generated by graph construction
 ```
 
-## API
-
-- `GET /api/health`: current app status
-- `GET /api/network?min_similarity=0.60`: nodes, edges, graph summary, provenance
-- `GET /api/network/export?min_similarity=0.60`: download JSON file
-
-The edge values are intentionally **not** calculated from MS/MS spectra. Filtering them is a UI demo, not a validated chemical analysis.
-
-## Next milestones
-
-1. Define a versioned **MS-DIAL feature + MS/MS export data contract** (MGF/MSP and table identifiers).
-2. Add a local importer with data validation, positive/negative polarity, missing-MS/MS handling, and file provenance.
-3. Implement and test fragment-peak matching and cosine similarity (including tolerance and minimum matched-peaks rules).
-4. Create networks with user-selected thresholds, retention-time/mass metadata, and explicit identification-confidence fields.
-5. Test against known hand-computed spectra, documented GNPS outputs, and representative Wooster datasets.
-6. Add persistent analyses and more robust export. Decide whether authentication is needed before deployment.
-
-
-
-
-## Experimental import checkpoint
-
-The website remains in synthetic-demo mode. The independent importer currently supports the exact MS-DIAL 5 GNPS-ready TSV/MGF export dialect; it is not a general raw MS data parser. Place the two matched export files in a local ignored `data/` directory. Do not commit research inputs.
+### 1. Validate the MS-DIAL inputs
 
 ```bash
 python -m app.importers.msdial \
@@ -86,13 +51,9 @@ python -m app.importers.msdial \
   --mgf data/GnpsMgf_0_202611191518.mgf
 ```
 
-The importer validates unique feature IDs, exact `Alignment ID`/`SCANS` joins, MS/MS flags, adducts, precursor m/z and RT agreement (0.001 Da and 0.001 min export-rounding checks, not spectral matching tolerances), and finite nonnegative intensities. It preserves candidate annotations and sample abundance values, retains features lacking MS/MS, records SHA-256 digests of source bytes, and stores fragment arrays in memory. The input files are not modified. Embedded spectral text in the table is not copied into memory; the MGF is the authoritative fragment source for this adapter. No chemical identification or spectral scoring is performed.
+The importer validates unique identifiers and exact `Alignment ID = SCANS` joins, MS/MS availability flags, adducts, finite nonnegative intensities, and m/z and retention-time agreement (0.001 Da and 0.001 min export-rounding checks, not scoring tolerances). The original MGF is the authoritative fragment source. Source bytes are hashed with SHA-256; input files are not modified. Features without MS/MS remain in the dataset.
 
-Run normal tests with `python -m pytest -v`. Run the optional real-data regression with `WOOSTER_TEST_DATA="$PWD/data" python -m pytest -v` using the named calibration exports. Acquisition metadata and validated standard identities are not yet supplied. Future adapters must be validated separately.
-
-### Offline spectral scoring (experimental)
-
-After importing the GNPS-ready files, compute independent candidate relationships:
+### 2. Preprocess spectra and score candidate relationships
 
 ```bash
 python -m app.score_dataset \
@@ -102,32 +63,7 @@ python -m app.score_dataset \
   --output data/candidate_edges.json
 ```
 
-The benchmark is optional and is used only to measure agreement; it does not
-supply scores to the algorithm. The output records input hashes, configuration,
-raw peak indices, matched fragment masses, shifts, residual errors, and score
-contributions. Defaults remove peaks within ±17 Da of the precursor and retain
-peaks ranking in the top six in their own ±50 Da windows (ties by source index).
-Square-root intensity weighting followed by L2 normalization is a Wooster v1
-choice, not verified as identical to GNPS. The matcher uses greedy one-to-one
-alignment with a 0.05 Da fragment tolerance; it is not an optimal assignment
-solver. Modified cosine permits direct and precursor-m/z-shifted alignment for
-same-polarity singly charged precursors. Other same-polarity pairs use direct
-cosine, and opposite polarities are not compared. The precursor tolerance used
-by GNPS is not treated as a proximity gate for different-feature networking.
-
-Candidate edges require score > 0.7 and at least 6 matched peaks by default;
-`--min-matched-peaks 7` reproduces the literal written GNPS description instead.
-Use `--method cosine` for direct-only scoring or `--intensity-power 1` for linear
-intensities. Neither cutoff choice establishes exact GNPS parity. Top-K and
-component filtering, UI integration, and scientific validation remain separate.
-These results are candidate relationships, not confirmed chemical identities.
-
-Run `WOOSTER_TEST_DATA="$PWD/data" python -m pytest -v` to include the real-data
-regression tests. The experimental data and generated outputs remain Git-ignored.
-
-### Experimental graph construction (offline)
-
-After generating `data/candidate_edges.json`, run:
+### 3. Construct the molecular network
 
 ```bash
 python -m app.experimental_network \
@@ -138,45 +74,119 @@ python -m app.experimental_network \
   --output data/experimental_network.json
 ```
 
-The candidate artifact must match the imported source hashes and provenance.
-The graph builder checks unique canonical endpoints, score thresholds, fragment
-indices, original peak masses, mass errors and summed score contributions.
-These checks do not independently recalculate the preprocessing or cosine scores.
-It ranks candidate neighbors once, retains reciprocal top-K edges (default 10),
-then removes the weakest edges within oversized components until each contains
-at most 100 nodes. Ties are resolved by lexical feature identifiers. These
-are documented Wooster rules, not verified exact GNPS implementation parity.
-Use `--top-k` and `--max-component-size` to change graph construction without
-rescoring. All feature nodes remain, including features with no MS/MS.
+For either command, omit the entire `--benchmark` line if the reference JSON is unavailable. The benchmark is only used to measure agreement; it never supplies edges or scores to the algorithm. The graph builder checks input provenance, canonical endpoints, thresholds and matched-fragment evidence; these checks do not independently recalculate the scores.
 
-The export contains `metadata`, `stats`, `nodes`, and `edges`, with source
-provenance, candidate-artifact hash, graph settings and matched-fragment evidence.
-MS-DIAL candidate annotation counts are not GNPS spectral-library hit counts.
-The optional GNPS benchmark is consulted after graph construction; agreement is
-not a measure of chemical identification accuracy. The saved candidate floor
-limits which relationships can be recovered without rescoring. Graph construction
-runtime excludes import, scoring, benchmark comparison and JSON serialization.
-### Experimental website (local)
+### 4. Explore the experimental graph
 
-Generate `data/experimental_network.json` with the command above, then run
-`python -m uvicorn app.main:app --host 127.0.0.1 --port 8000` and open
-`http://127.0.0.1:8000`. The browser defaults to Experimental if the artifact
-exists; the Synthetic demo is still selectable. Set `WOOSTER_NETWORK_FILE` to
-load a different trusted local graph artifact. No data upload or remote job
-submission is required. The browser still uses the existing pinned Cytoscape.js
-CDN dependency, so interactive graph rendering needs access to that asset.
+```bash
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
 
-The experimental API is `/api/experimental/network` and its JSON export is
-`/api/experimental/network/export`. Optional `min_similarity` must be at or above
-the saved candidate floor. This filters retained edges only, not raw spectra,
-and does not rerank neighbors or recover removed edges. All feature records are
-retained in the API/export; the graph initially shows connected nodes and search
-can select isolates. Counts refer to the complete filtered graph, not just the
-rendered nodes. Benchmark metrics and `build_stats` describe the original saved
-network, while current degree, component membership and edge counts reflect the
-view. The comparison slots inspect metadata and saved matched-fragment evidence;
-full spectral plots, arbitrary pair rescoring and persistent tabs are future work.
+The default experimental view displays connected features. Search reaches all records, including isolates and features lacking MS/MS. Click two features to populate comparison slots A (red) and B (blue), and inspect retained relationships for matched-fragment evidence. Full mirror-spectrum plots and arbitrary pair rescoring are not yet implemented.
 
-Run `WOOSTER_TEST_DATA="$PWD/data" python -m pytest -v` after graph generation
-for real-data regressions, including the experimental API. This is a local
-research prototype, not an authenticated public service.
+The similarity slider filters the **saved** graph at or above its original candidate floor; it does not recalculate spectra, rerank neighbors, or recover previously removed relationships. Lower thresholds require rescoring and rebuilding. API responses and exports retain all feature records and recompute view statistics; benchmark metrics refer to the original saved network. To load a different trusted artifact, set `WOOSTER_NETWORK_FILE` to its local path.
+
+## Algorithm and default parameters
+
+| Parameter | Wooster v1 |
+| --- | --- |
+| Algorithm | `wooster-greedy-cosine-v1`, modified cosine by default |
+| Precursor exclusion | ±17 Da |
+| Centered fragment-window filter | Top 6 peaks in each peak's own ±50 Da window |
+| Minimum peak intensity | 0 (zero-intensity peaks excluded from scoring) |
+| Intensity weighting | Square root, then L2 normalization |
+| Fragment matching tolerance | 0.05 Da |
+| Candidate score | Strictly greater than 0.70 |
+| Matched peaks | At least 6 |
+| Mutual Top-K | 10 |
+| Maximum component size | 100 |
+
+Matching is greedy and one-to-one, not an optimal assignment solver. Modified cosine allows direct and precursor-m/z-shifted alignment for same-polarity singly charged precursors; other same-polarity pairs use direct cosine, and opposite polarities are excluded. Precursor mass difference is not a proximity gate for different-feature networking. The graph ranks candidate neighbors once, retains reciprocal Top-K edges, and removes weakest edges from oversized components; ties are deterministic (lexical feature IDs in graph ranking).
+
+Scoring options include `--method cosine`, `--intensity-power 1`, `--fragment-tolerance`, `--min-score`, and `--min-matched-peaks`. Use `--min-matched-peaks 7` to test the literal wording of the GNPS description. Graph options include `--top-k` and `--max-component-size`. Run each module with `--help` for supported options. Wooster's rules are documented but not established as exactly equivalent to GNPS.
+
+## Preliminary experimental results
+
+Reference: [GNPS1 FBMN job b894e53d1bb44e86b8b817d284df5c93](https://gnps.ucsd.edu/ProteoSAFe/status.jsp?task=b894e53d1bb44e86b8b817d284df5c93), workflow `release_28.2`, November 19, 2026. Results below use the calibration-standard exports and default Wooster parameters, verified locally during the sprint.
+
+| Metric | Wooster v1 | GNPS1 reference |
+| --- | ---: | ---: |
+| Total features | 3,247 | 3,247 |
+| Features with MS/MS | 584 | 584 |
+| Features without MS/MS | 2,663 | 2,663 |
+| Distinct-feature edges | 181 | 330 |
+| Connected nodes | 162 | 211 |
+| Spectral isolates | 422 | 373 |
+| Components including isolates | 3,134 | 3,081 |
+| Components with multiple nodes | 49 | 45 |
+| Largest component | 17 | 31 |
+
+The pipeline imported 7,702,075 raw fragment peaks, retained 8,290 after preprocessing, compared 170,236 spectral pairs, and produced 184 candidate edges before graph filtering. The GNPS GraphML export contains 3,036 artificial singleton self-loops, excluded from the edge comparison.
+
+- Shared edges: 163; Wooster-only: 18; GNPS-only: 167.
+- Edge precision relative to GNPS: 90.06%; reference-edge recall: 49.39%; Jaccard similarity: 0.4684.
+- Mean absolute cosine-score difference on shared edges: 0.02774.
+
+Local WSL stage timings: import 15.87 s, preprocessing 7.61 s, comparison 1.55 s, graph construction 19.81 ms. These are separate measured stages, not a complete end-to-end benchmark or a direct speed comparison with GNPS's larger workflow.
+
+**Scientific limitations:** GNPS parity is not established. Reference agreement is not chemical accuracy, and the 1,205 MS-DIAL candidate annotations are not confirmed identifications or comparable to the 76 GNPS library hits. Reference-standard inventory, acquisition details, GNPS2 benchmarking, and environmental case-study validation remain outstanding.
+
+## Tests
+
+```bash
+python -m pytest -q
+```
+
+Without local research artifacts, the four real-data regression tests are skipped. To reproduce the complete sprint suite, first generate the benchmarked experimental graph using the exact calibration exports and benchmark JSON above, then run:
+
+```bash
+WOOSTER_TEST_DATA="$PWD/data" python -m pytest -v
+```
+
+Sprint verification: **59 tests passed** on the developer's WSL environment. Browser rendering was visually confirmed; full manual interaction acceptance and chemical ground-truth validation remain outstanding.
+
+## API
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /api/health` | Service status and experimental artifact availability |
+| `GET /api/network?min_similarity=0.60` | Synthetic demo graph |
+| `GET /api/network/export?min_similarity=0.60` | Synthetic JSON export |
+| `GET /api/experimental/network` | Saved experimental graph; optional `min_similarity` |
+| `GET /api/experimental/network/export` | Experimental JSON export with optional threshold |
+
+Experimental responses include `metadata`, `stats`, `nodes`, and `edges`, with `build_stats` and benchmark comparison when available. Missing experimental graph files return HTTP 404; invalid graph artifacts return HTTP 503; thresholds below the saved floor return HTTP 422.
+
+## Project structure
+
+```text
+app/
+├── main.py                      # FastAPI endpoints and static website
+├── models.py                    # Analytical data model
+├── importers/msdial.py          # Validated TSV/MGF importer
+├── spectral.py                 # Preprocessing and spectral comparison
+├── score_dataset.py            # Offline candidate scoring
+├── experimental_network.py     # Graph construction and benchmarking
+├── experimental_view.py        # Cached graph loading and view filtering
+├── network.py                  # Separate synthetic demo
+└── static/                     # HTML, CSS and Cytoscape.js interactions
+tests/
+├── test_app.py
+├── test_msdial_import.py
+├── test_spectral.py
+├── test_experimental_network.py
+└── test_experimental_api.py
+requirements.txt
+requirements-dev.txt
+```
+
+## Roadmap
+
+| Priority | Post-sprint work |
+| --- | --- |
+| P0 | Investigate scoring discrepancies; compare GNPS2; validate with known reference standards and acquisition metadata |
+| P1 | Mirror-spectrum comparison, component exploration, configurable analysis parameters, browser uploads and persistent analysis storage |
+| P2 | Comparison tabs and exports, additional MS-DIAL adapters, reverse cosine evaluation |
+| P3 | Candidate structure integration, raw mzML handling, deployment and authentication |
+
+This project is intended for local research and development. It does not provide automated compound identification, raw instrument-data processing, or an authenticated public service.
