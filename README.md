@@ -89,3 +89,38 @@ python -m app.importers.msdial \
 The importer validates unique feature IDs, exact `Alignment ID`/`SCANS` joins, MS/MS flags, adducts, precursor m/z and RT agreement (0.001 Da and 0.001 min export-rounding checks, not spectral matching tolerances), and finite nonnegative intensities. It preserves candidate annotations and sample abundance values, retains features lacking MS/MS, records SHA-256 digests of source bytes, and stores fragment arrays in memory. The input files are not modified. Embedded spectral text in the table is not copied into memory; the MGF is the authoritative fragment source for this adapter. No chemical identification or spectral scoring is performed.
 
 Run normal tests with `python -m pytest -v`. Run the optional real-data regression with `WOOSTER_TEST_DATA="$PWD/data" python -m pytest -v` using the named calibration exports. Acquisition metadata and validated standard identities are not yet supplied. Future adapters must be validated separately.
+
+### Offline spectral scoring (experimental)
+
+After importing the GNPS-ready files, compute independent candidate relationships:
+
+```bash
+python -m app.score_dataset \
+  --table data/GnpsTable_0_202611191518.txt \
+  --mgf data/GnpsMgf_0_202611191518.mgf \
+  --benchmark data/gnps_b894e53d_benchmark.json \
+  --output data/candidate_edges.json
+```
+
+The benchmark is optional and is used only to measure agreement; it does not
+supply scores to the algorithm. The output records input hashes, configuration,
+raw peak indices, matched fragment masses, shifts, residual errors, and score
+contributions. Defaults remove peaks within ±17 Da of the precursor and retain
+peaks ranking in the top six in their own ±50 Da windows (ties by source index).
+Square-root intensity weighting followed by L2 normalization is a Wooster v1
+choice, not verified as identical to GNPS. The matcher uses greedy one-to-one
+alignment with a 0.05 Da fragment tolerance; it is not an optimal assignment
+solver. Modified cosine permits direct and precursor-m/z-shifted alignment for
+same-polarity singly charged precursors. Other same-polarity pairs use direct
+cosine, and opposite polarities are not compared. The precursor tolerance used
+by GNPS is not treated as a proximity gate for different-feature networking.
+
+Candidate edges require score > 0.7 and at least 6 matched peaks by default;
+`--min-matched-peaks 7` reproduces the literal written GNPS description instead.
+Use `--method cosine` for direct-only scoring or `--intensity-power 1` for linear
+intensities. Neither cutoff choice establishes exact GNPS parity. Top-K and
+component filtering, UI integration, and scientific validation remain separate.
+These results are candidate relationships, not confirmed chemical identities.
+
+Run `WOOSTER_TEST_DATA="$PWD/data" python -m pytest -v` to include the real-data
+regression tests. The experimental data and generated outputs remain Git-ignored.
