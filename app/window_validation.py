@@ -4,8 +4,7 @@ from __future__ import annotations
 import argparse
 from dataclasses import asdict, replace
 import hashlib
-from heapq import nlargest
-from itertools import combinations, groupby
+from itertools import combinations
 import json
 import math
 from pathlib import Path
@@ -15,43 +14,23 @@ import networkx as nx
 
 from app.experimental_network import mutual_top_k, cap_components, pair_key
 from app.importers.msdial import load_dataset
-from app.spectral import ALGORITHM_VERSION, PreprocessingConfig, ProcessedSpectrum, compare, preprocess
+from app.spectral import (ALGORITHM_VERSION, PreprocessingConfig, FixedBinPreprocessingConfig,
+                          fixed_bin_indices as select_fixed_bins, compare, preprocess)
 from app.spectral_validation import classify, reference_edges
 
 VERSION = 'wooster-window-hypothesis-v1'
 
 
 def fixed_bin_indices(spectrum, *, exclusion=20., window_first=True, width=50., top_k=6):
-    """Select top-k positive-intensity peaks in absolute, half-open m/z bins.
-
-    This is an independent hypothesis, not copied or verified upstream code.
-    The imported spectrum must be validated and sorted by its importer.
-    Equal intensities favor earlier raw peak indices.
-    """
-    if not math.isfinite(width) or width <= 0 or not math.isfinite(exclusion) or exclusion < 0 or type(top_k) is not int or top_k < 1:
-        raise ValueError('invalid preprocessing probe parameters')
-    mz, intensity = spectrum.fragment_mz, spectrum.intensity
-    eligible = (i for i, v in enumerate(intensity) if v > 0 and (window_first or abs(mz[i]-spectrum.precursor_mz)>exclusion))
-    selected = []
-    for _, group in groupby(eligible, key=lambda i: math.floor(mz[i]/width)):
-        for i in nlargest(top_k, group, key=lambda i: (intensity[i], -i)):
-            if not window_first or abs(mz[i]-spectrum.precursor_mz)>exclusion:
-                selected.append(i)
-    return tuple(sorted(selected))
+    """Historical diagnostic interface backed by the shared implementation."""
+    return select_fixed_bins(spectrum, FixedBinPreprocessingConfig(
+        precursor_exclusion_da=exclusion, window_bin_width_da=width,
+        window_top_peaks=top_k, window_first=window_first))
 
 
 def fixed_bin_spectrum(spectrum, *, exclusion=20., window_first=True):
-    indices = fixed_bin_indices(spectrum, exclusion=exclusion, window_first=window_first)
-    maximum = max((spectrum.intensity[i] for i in indices), default=1.)
-    weights = [(spectrum.intensity[i]/maximum)**.5 for i in indices]
-    norm = math.sqrt(math.fsum(w*w for w in weights))
-    # The scorer needs a common normalization config. This object is internal
-    # only: our report separately records the actual fixed-bin semantics.
-    config = replace(PreprocessingConfig(), precursor_exclusion_da=exclusion)
-    return ProcessedSpectrum(spectrum.feature_id, spectrum.precursor_mz, spectrum.charge,
-                             tuple(spectrum.fragment_mz[i] for i in indices),
-                             tuple(w/norm for w in weights) if norm else (),
-                             indices, spectrum.peak_count, config)
+    return preprocess(spectrum, FixedBinPreprocessingConfig(
+        precursor_exclusion_da=exclusion, window_first=window_first))
 
 
 def agreement(edges, reference):
