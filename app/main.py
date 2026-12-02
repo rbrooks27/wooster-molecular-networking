@@ -11,6 +11,8 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from .network import build_network
 from .experimental_view import load_graph, filter_graph
+from .spectral_comparison import (graph_revision, source_dataset, compare_pair,
+                                  ComparisonUnavailable, UnknownFeature, UnsupportedPair)
 from .spectral import CENTERED_PROFILE, FIXED_BIN_PROFILE, parse_preprocessing, preprocessing_profile
 
 ROOT = Path(__file__).resolve().parent
@@ -91,7 +93,7 @@ def experimental_profiles():
     return profile_catalog()
 
 
-def experimental_payload(min_similarity: float | None, profile: ProfileSelection | None = None):
+def selected_graph(profile: ProfileSelection | None = None):
     try:
         path = experimental_path() if profile is None else profile_paths().get(profile)
         if path is None:
@@ -110,8 +112,15 @@ def experimental_payload(min_similarity: float | None, profile: ProfileSelection
     except (OSError, ValueError, KeyError, TypeError, OverflowError):
         logging.getLogger(__name__).exception("Invalid local experimental graph")
         raise HTTPException(503, "Experimental graph is unreadable or invalid. Rebuild the graph artifact.")
+    return payload
+
+
+def experimental_payload(min_similarity: float | None, profile: ProfileSelection | None = None):
+    payload = selected_graph(profile)
     try:
-        return filter_graph(payload, min_similarity)
+        result = filter_graph(payload, min_similarity)
+        result['metadata']['comparison_revision'] = graph_revision(payload)
+        return result
     except ValueError as exc:
         raise HTTPException(422, str(exc))
 
@@ -129,3 +138,35 @@ def experimental_export(min_similarity: float | None = Query(default=None, ge=0,
     filename = f"wooster-{profile}-network.json" if profile else "wooster-experimental-network.json"
     return Response(content=json.dumps(payload, indent=2, allow_nan=False), media_type="application/json",
                     headers={"Content-Disposition": f'attachment; filename="{filename}"'})
+
+
+@app.get('/api/experimental/compare')
+def experimental_compare(a: str = Query(min_length=1, max_length=128),
+                         b: str = Query(min_length=1, max_length=128),
+                         profile: ProfileSelection = Query(),
+                         revision: str | None = Query(default=None, min_length=64, max_length=64),
+                         include_raw: bool = Query(default=False)):
+    graph = selected_graph(profile)
+    current_revision = graph_revision(graph)
+    if revision is not None and revision != current_revision:
+        raise HTTPException(409, 'Saved network changed. Reload the network before comparing.')
+    # Check graph membership before expensive cold import.
+    nodes = {n['id']: n for n in graph['nodes']}
+    if a == b:
+        raise HTTPException(422, 'Select two distinct features.')
+    for fid in (a, b):
+        if fid not in nodes:
+            raise HTTPException(404, 'Unknown feature in selected network.')
+        if not nodes[fid]['has_msms']:
+            raise HTTPException(422, f'Feature {fid} has no MS/MS spectrum.')
+    try:
+        dataset = source_dataset(graph, DATA_ROOT)
+        result = compare_pair(graph, dataset, a, b, include_raw=include_raw)
+        result['comparison_revision'] = current_revision
+        return result
+    except UnknownFeature as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except UnsupportedPair as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except ComparisonUnavailable as exc:
+        raise HTTPException(503, str(exc)) from exc
