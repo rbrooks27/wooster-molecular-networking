@@ -3,7 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#0c1721">
+  <meta name="theme-color" content="#000000">
+  <link rel="icon" type="image/png" href="/static/scottie-dog.png">
   <title>Wooster | Molecular Network Explorer</title>
   <link rel="stylesheet" href="/static/styles.css">
   <script defer src="https://cdn.jsdelivr.net/npm/cytoscape@3.30.4/dist/cytoscape.min.js"></script>
@@ -13,7 +14,7 @@
   <div class="app-shell">
     <aside class="sidebar" aria-label="Research navigation">
       <div class="identity">
-        <div class="identity-mark">W<span>●</span></div>
+        <div class="identity-mark"><img src="/static/scottie-dog.png" alt="" width="390" height="512"></div>
         <div><strong>COLLEGE OF WOOSTER</strong><small>MOLECULAR NETWORKING</small></div>
       </div>
       <div class="workspace-label">RESEARCH WORKSPACE</div>
@@ -31,7 +32,7 @@
     <main class="main-content">
       <header class="topbar">
         <div class="breadcrumbs">Workspace <span>/</span> <strong>Network Explorer</strong></div>
-        <div class="topbar-right"><span class="demo-tag" id="datasetBadge">● SYNTHETIC DATA</span><span class="avatar" aria-label="Wooster project">W</span></div>
+        <div class="topbar-right"><label class="theme-control" for="theme-dark"><input id="theme-dark" type="checkbox"> Dark mode</label><span class="demo-tag" id="datasetBadge">● SYNTHETIC DATA</span><span class="avatar" aria-label="Wooster project">W</span></div>
       </header>
       <div class="page-content">
         <div class="heading-row">
