@@ -13,9 +13,20 @@ A local, experimental molecular-networking platform developed for a Chemistry an
 - Input hashes, algorithm parameters, and graph provenance, plus optional comparison against a GNPS reference network.
 - Automated unit, regression, and API tests, including optional real-data tests.
 
+### Institutional branding and appearance
+
+- College of Wooster black-and-gold branding using a centralized CSS design token architecture.
+- Scottie dog logo integrated into the application sidebar and browser favicon.
+- Light Mode is the default, with an optional CSS-only Dark Mode control.
+- The molecular-network canvas remains neutral in both themes to preserve existing scientific node and edge encodings.
+- Theme switching does not modify analytical data, graph state, API contracts, or computational algorithms.
+- Theme preference is not currently persisted across browser sessions.
+
+The branding refactor is presentation-only. All 59 existing automated regression tests passed following implementation. Full scientific visualization accessibility compliance remains a future objective.
+
 ## Quick start
 
-Python 3.10+ is required; the sprint was locally verified using Python 3.13.5. Run from the repository root. The browser uses Cytoscape.js 3.30.4 from jsDelivr, so internet access to that asset is required for interactive graph rendering.
+Python 3.11+ is required; the sprint was locally verified using Python 3.13.5. Run from the repository root. The browser uses Cytoscape.js 3.30.4 from jsDelivr, so internet access to that asset is required for interactive graph rendering.
 
 ```bash
 git clone https://github.com/rbrooks27/wooster-molecular-networking.git
