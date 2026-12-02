@@ -1,12 +1,15 @@
 """Independent GNPS-inspired spectral scoring; not GNPS implementation parity."""
 from bisect import bisect_left, bisect_right
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from heapq import nlargest
 from itertools import groupby
 import math
 from app.models import Spectrum
 
 ALGORITHM_VERSION = 'wooster-greedy-cosine-v1'
+CENTERED_PROFILE = 'wooster-centered-v1'
+FIXED_BIN_PROFILE = 'gnps-compatible-experimental-v1'
+PREPROCESSING_PROFILES = (CENTERED_PROFILE, FIXED_BIN_PROFILE)
 
 
 @dataclass(frozen=True, slots=True)
@@ -31,6 +34,54 @@ class PreprocessingConfig:
 
 
 @dataclass(frozen=True, slots=True)
+class FixedBinPreprocessingConfig:
+    """Source-informed fixed bins; compatibility is experimental, not universal."""
+    precursor_exclusion_da: float = 20.0
+    window_bin_width_da: float = 50.0
+    window_top_peaks: int = 6
+    min_peak_intensity: float = 0.0
+    intensity_power: float = 0.5
+    window_first: bool = True
+
+    def __post_init__(self):
+        # Reuse numerical validation without treating a bin width as a centered window.
+        PreprocessingConfig(self.precursor_exclusion_da, self.window_bin_width_da,
+                            self.window_top_peaks, self.min_peak_intensity, self.intensity_power)
+        if type(self.window_first) is not bool:
+            raise ValueError('window_first must be a boolean')
+
+
+def preprocessing_config(profile=CENTERED_PROFILE, *, intensity_power=0.5):
+    """Construct a named preset. The selected parameters are exported separately."""
+    if profile == CENTERED_PROFILE:
+        return PreprocessingConfig(intensity_power=intensity_power)
+    if profile == FIXED_BIN_PROFILE:
+        return FixedBinPreprocessingConfig(intensity_power=intensity_power)
+    raise ValueError('unknown preprocessing profile')
+
+
+def preprocessing_profile(config):
+    if type(config) is PreprocessingConfig:
+        return CENTERED_PROFILE
+    if type(config) is FixedBinPreprocessingConfig:
+        return FIXED_BIN_PROFILE
+    raise ValueError('unsupported preprocessing configuration')
+
+
+def parse_preprocessing(parameters):
+    """Read legacy centered artifacts and explicitly versioned profile artifacts."""
+    profile = parameters.get('preprocessing_profile', CENTERED_PROFILE)
+    classes = {CENTERED_PROFILE: PreprocessingConfig, FIXED_BIN_PROFILE: FixedBinPreprocessingConfig}
+    if profile not in classes:
+        raise ValueError('unknown preprocessing profile')
+    cls = classes[profile]
+    values = parameters['preprocessing']
+    if not isinstance(values, dict) or values.keys() != {f.name for f in fields(cls)}:
+        raise ValueError('preprocessing parameters do not match the declared profile')
+    return cls(**values)
+
+
+@dataclass(frozen=True, slots=True)
 class ScoringConfig:
     fragment_tolerance_da: float = 0.05
     method: str = 'modified_cosine'
@@ -51,7 +102,7 @@ class ProcessedSpectrum:
     weights: tuple[float, ...]
     raw_indices: tuple[int, ...]
     raw_peak_count: int
-    preprocessing: PreprocessingConfig
+    preprocessing: PreprocessingConfig | FixedBinPreprocessingConfig
 
     @property
     def peak_count(self):
@@ -83,12 +134,18 @@ class SimilarityResult:
 
 
 def preprocess(spectrum: Spectrum, config=PreprocessingConfig()) -> ProcessedSpectrum:
-    """Exact centered-window top-k with bin preselection, then L2 normalization.
+    """Preprocess using the selected versioned window semantics.
+
+    Centered-window top-k uses bin preselection, then L2 normalization.
 
     Peaks in a bin of width W are within W of each other, so only its top-k
     can qualify. The final rank is evaluated against the entire centered window.
     Ties favor earlier input indices. The imported arrays are not modified.
     """
+    if type(config) is FixedBinPreprocessingConfig:
+        return _preprocess_fixed_bins(spectrum, config)
+    if type(config) is not PreprocessingConfig:
+        raise ValueError('unsupported preprocessing configuration')
     if len(spectrum.fragment_mz) != len(spectrum.intensity):
         raise ValueError('fragment and intensity arrays differ in length')
     if not math.isfinite(spectrum.precursor_mz) or spectrum.precursor_mz <= 0 or not spectrum.charge:
@@ -125,6 +182,46 @@ def preprocess(spectrum: Spectrum, config=PreprocessingConfig()) -> ProcessedSpe
     return ProcessedSpectrum(spectrum.feature_id, spectrum.precursor_mz, spectrum.charge,
                              tuple(masses[i] for i in kept), tuple(w/norm for w in weights) if norm else (),
                              tuple(raw[i] for i in kept), spectrum.peak_count, config)
+
+
+def fixed_bin_indices(spectrum: Spectrum, config=FixedBinPreprocessingConfig()):
+    """Top-k by intensity in absolute half-open bins; ties use raw index.
+
+    When window_first is true, excluded precursor-region peaks are removed
+    after ranking, without refilling the bin. Preserve original peak indices.
+    """
+    if len(spectrum.fragment_mz) != len(spectrum.intensity):
+        raise ValueError('fragment and intensity arrays differ in length')
+    if not math.isfinite(spectrum.precursor_mz) or spectrum.precursor_mz <= 0 or not spectrum.charge:
+        raise ValueError('invalid precursor metadata')
+    mz, intensity = spectrum.fragment_mz, spectrum.intensity
+
+    def eligible():
+        previous = -math.inf
+        for i, (mass, value) in enumerate(zip(mz, intensity)):
+            if not math.isfinite(mass) or mass <= 0 or mass < previous or not math.isfinite(value) or value < 0:
+                raise ValueError('invalid or unsorted fragment peak')
+            previous = mass
+            if value > 0 and value >= config.min_peak_intensity and (config.window_first or abs(mass-spectrum.precursor_mz) > config.precursor_exclusion_da):
+                yield i
+
+    selected = []
+    for _, group in groupby(eligible(), key=lambda i: math.floor(mz[i]/config.window_bin_width_da)):
+        for i in nlargest(config.window_top_peaks, group, key=lambda i: (intensity[i], -i)):
+            if not config.window_first or abs(mz[i]-spectrum.precursor_mz) > config.precursor_exclusion_da:
+                selected.append(i)
+    return tuple(sorted(selected))
+
+
+def _preprocess_fixed_bins(spectrum, config):
+    indices = fixed_bin_indices(spectrum, config)
+    maximum = max((spectrum.intensity[i] for i in indices), default=1.)
+    weights = [(spectrum.intensity[i]/maximum)**config.intensity_power for i in indices]
+    norm = math.sqrt(math.fsum(w*w for w in weights))
+    return ProcessedSpectrum(spectrum.feature_id, spectrum.precursor_mz, spectrum.charge,
+                             tuple(spectrum.fragment_mz[i] for i in indices),
+                             tuple(w/norm for w in weights) if norm else (),
+                             indices, spectrum.peak_count, config)
 
 
 def compare(a: ProcessedSpectrum, b: ProcessedSpectrum, config=ScoringConfig()) -> SimilarityResult:

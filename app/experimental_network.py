@@ -17,7 +17,7 @@ import networkx as nx
 
 from app.importers.msdial import load_dataset
 from app.models import Dataset
-from app.spectral import ALGORITHM_VERSION, PreprocessingConfig, ScoringConfig
+from app.spectral import ALGORITHM_VERSION, ScoringConfig, parse_preprocessing, preprocessing_profile
 
 GRAPH_VERSION = 'wooster-mutual-top-k-v1'
 
@@ -36,7 +36,7 @@ def validate_candidates(dataset: Dataset, candidates: dict) -> dict:
     if candidates['provenance'] != dataset.provenance:
         raise ValueError('candidate provenance does not match imported dataset')
     params = candidates['parameters']
-    PreprocessingConfig(**params['preprocessing'])
+    parse_preprocessing(params)
     scoring = ScoringConfig(**params['scoring'])
     floor = params['score_strictly_greater_than']
     minimum = params['minimum_matches_inclusive']
@@ -146,6 +146,7 @@ def build_experimental_network(dataset: Dataset, candidates: dict, *, top_k: int
                          'min_similarity': floor, 'candidate_score_floor_exclusive': floor,
                          'algorithm': candidates['algorithm'], 'graph_algorithm': GRAPH_VERSION,
                          'provenance': dataset.provenance, 'scoring_parameters': candidates['parameters'],
+                         'preprocessing_profile': preprocessing_profile(parse_preprocessing(candidates['parameters'])),
                          'graph_parameters': {'mutual_top_k': top_k, 'max_component_size': max_component_size,
                                               'tie_break': 'lexical feature ID; weakest edge then canonical ID pair'},
                          'samples': [asdict(s) for s in dataset.samples],

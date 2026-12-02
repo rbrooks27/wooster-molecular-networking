@@ -7,7 +7,9 @@ import json
 from pathlib import Path
 from time import perf_counter
 from app.importers.msdial import load_dataset
-from app.spectral import ALGORITHM_VERSION, PreprocessingConfig, ScoringConfig, compare, preprocess
+from app.spectral import (ALGORITHM_VERSION, CENTERED_PROFILE, PREPROCESSING_PROFILES,
+                          PreprocessingConfig, ScoringConfig, compare, preprocess,
+                          preprocessing_config, preprocessing_profile)
 
 
 def score_dataset(dataset, preprocessing=PreprocessingConfig(), scoring=ScoringConfig(), min_score=0.7, min_matched_peaks=6):
@@ -31,7 +33,8 @@ def score_dataset(dataset, preprocessing=PreprocessingConfig(), scoring=ScoringC
                           'matched_peaks':result.matched_peaks,'effective_method':result.effective_method,
                           'matches':[asdict(m) for m in result.matches]})
     return {'algorithm':ALGORITHM_VERSION,'provenance':dataset.provenance,
-            'parameters':{'preprocessing':asdict(preprocessing),'scoring':asdict(scoring),
+            'parameters':{'preprocessing_profile':preprocessing_profile(preprocessing),
+                          'preprocessing':asdict(preprocessing),'scoring':asdict(scoring),
                           'score_strictly_greater_than':min_score,'minimum_matches_inclusive':min_matched_peaks},
             'statistics':{'features':len(dataset.features),'input_spectra':len(spectra),
                           'raw_peaks':sum(s.raw_peak_count for s in spectra),
@@ -59,6 +62,8 @@ def main():
     for arg in ('table','mgf','output'):
         parser.add_argument('--'+arg, required=True,type=Path)
     parser.add_argument('--benchmark',type=Path)
+    parser.add_argument('--profile', choices=PREPROCESSING_PROFILES, default=CENTERED_PROFILE,
+                        help='Versioned preprocessing preset; original centered profile remains default')
     parser.add_argument('--method',choices=['cosine','modified_cosine'],default='modified_cosine')
     parser.add_argument('--intensity-power',type=float,choices=[0.5,1.0],default=0.5)
     parser.add_argument('--fragment-tolerance',type=float,default=0.05)
@@ -75,7 +80,7 @@ def main():
             digest = hashlib.sha256(args.table.read_bytes().replace(b'\r\n',b'\n')).hexdigest()
             if digest != reference['inputs']['feature_table_sha256_lf_normalized'] or {n['id'] for n in reference['nodes']} != dataset.features.keys():
                 raise ValueError('benchmark feature table does not match dataset')
-        result = score_dataset(dataset,PreprocessingConfig(intensity_power=args.intensity_power),
+        result = score_dataset(dataset,preprocessing_config(args.profile,intensity_power=args.intensity_power),
                                ScoringConfig(args.fragment_tolerance,args.method),args.min_score,args.min_matched_peaks)
         if reference:
             result['benchmark_candidate_comparison'] = benchmark_candidates(result,reference)

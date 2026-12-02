@@ -155,7 +155,7 @@ async function loadMode() {
     payload=data; nodesById=new Map(data.nodes.map(n=>[n.id,n])); baseEdges=new Map(data.edges.map(e=>[pairKey(e.source,e.target),e]));
     const floor=experimental?data.metadata.candidate_score_floor_exclusive:0.30;
     slider.min=String(floor);slider.max='1';slider.step=Math.abs(floor*100-Math.round(floor*100))<1e-9?'0.01':'any';slider.value=String(experimental?floor:0.60);
-    $('datasetNotice').textContent=experimental?`Experimental: ${data.metadata.dataset}. Independently computed spectral relationships; MS-DIAL candidate labels are unconfirmed. GNPS parity not established. Cutoff filters the saved graph only (floor ${floor}); lower cutoffs require rescoring.`:'Synthetic demonstration: all features and weights are illustrative, not measured MS/MS relationships.';
+    $('datasetNotice').textContent=experimental?`Experimental: ${data.metadata.dataset}. Preprocessing: ${data.metadata.preprocessing_profile || data.metadata.scoring_parameters?.preprocessing_profile || 'wooster-centered-v1 (legacy)'}. Independently computed spectral relationships; MS-DIAL candidate labels are unconfirmed. GNPS parity not established. Cutoff filters the saved graph only (floor ${floor}); lower cutoffs require rescoring.`:'Synthetic demonstration: all features and weights are illustrative, not measured MS/MS relationships.';
     initGraph();updateView(true);$('exportBtn').disabled=false;slider.disabled=false;search.disabled=false;
   } catch(error) {
     if(sequence!==requestSequence) return;
