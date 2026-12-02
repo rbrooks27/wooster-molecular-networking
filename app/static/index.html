@@ -8,6 +8,7 @@
   <title>Wooster | Molecular Network Explorer</title>
   <link rel="stylesheet" href="/static/styles.css">
   <script defer src="https://cdn.jsdelivr.net/npm/cytoscape@3.30.4/dist/cytoscape.min.js"></script>
+  <script defer src="/static/spectral-figure.js"></script>
   <script defer src="/static/app.js"></script>
 </head>
 <body>
@@ -75,10 +76,23 @@
                 <label for="spectralView">Spectrum <select id="spectralView"><option value="processed">Processed</option><option value="raw">Raw</option></select></label>
                 <label for="spectralMin">From m/z <input id="spectralMin" type="number" min="0" step="any"></label>
                 <label for="spectralMax">To m/z <input id="spectralMax" type="number" min="0" step="any"></label>
-                <button id="spectralZoom" class="button-outline" type="button">Apply range</button><button id="spectralReset" class="button-outline" type="button">Reset range</button>
+                <button id="spectralZoom" class="button-outline" type="button">Apply range</button><button id="spectralReset" class="button-outline" type="button">Reset zoom</button>
+                <label for="spectralGesture">Drag mode <select id="spectralGesture"><option value="zoom">Zoom range</option><option value="pan">Pan</option></select></label>
+                <button id="spectralZoomIn" class="button-outline" type="button" aria-label="Zoom in">+ Zoom</button><button id="spectralZoomOut" class="button-outline" type="button" aria-label="Zoom out">− Zoom</button>
+                <button id="spectralPanLeft" class="button-outline" type="button" aria-label="Pan left">←</button><button id="spectralPanRight" class="button-outline" type="button" aria-label="Pan right">→</button>
               </div>
               <p id="spectralRangeStatus" role="status"></p>
-              <div class="spectral-plot"><canvas id="spectralCanvas" role="img" aria-label="Mirror plot: red feature A above baseline, blue feature B below. Matched evidence is available in the table below."></canvas><p id="spectralHover">Hover over a peak to inspect its m/z and intensity.</p></div>
+              <div class="spectral-plot"><canvas id="spectralCanvas" role="img" aria-label="Mirror plot: red feature A above baseline, blue feature B below. Matched evidence is available in the table below."></canvas><div id="spectralSelection" class="spectral-selection" hidden></div><p id="spectralHover">Hover over a peak to inspect its m/z and intensity.</p></div>
+              <p class="spectral-gesture-help">Drag horizontally to zoom or pan. Ctrl + wheel zooms at the pointer; double-click resets. Buttons and range inputs offer keyboard alternatives.</p>
+              <details class="figure-export"><summary>Export publication figure (PNG / PDF)</summary>
+                <div class="spectral-controls">
+                  <label for="figureExtent">Range <select id="figureExtent"><option value="current">Current view</option><option value="full">Full spectrum</option></select></label>
+                  <label for="figureAnnotations">Peak labels <select id="figureAnnotations"><option value="matched">Matched peaks</option><option value="top">Most intense</option><option value="both">Matched + most intense</option><option value="none">None</option></select></label>
+                  <label for="figureDpi">PNG resolution <select id="figureDpi"><option value="300">300 DPI</option><option value="600">600 DPI</option></select></label>
+                  <button id="figurePng" class="button-primary" type="button">Download PNG</button>
+                  <button id="figurePdf" class="button-outline" type="button">Print / Save PDF</button>
+                </div><p id="figureStatus" role="status" aria-live="polite">7.5 × 3.75 in figure. Labels are selected to avoid collisions; all evidence remains in JSON.</p>
+              </details>
               <p class="spectral-caption">Each spectrum is independently scaled to its displayed mode's full base peak (100%). Raw intensities, not scoring weights, determine stick height. Bold sticks are matched; dashed bold sticks use a precursor shift. Observed m/z positions are never shifted for display.</p>
               <div id="spectralEvidence" class="spectral-evidence"></div>
             </div>

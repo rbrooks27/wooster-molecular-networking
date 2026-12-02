@@ -17,7 +17,8 @@ function elem(tag, cls, text) {
 }
 function detailRow(label, value) {
   const row = elem('div', 'detail-row');
-  row.append(elem('span', 'key', label), elem('span', 'value', value ?? 'Not available'));
+  const text=String(value ?? 'Not available');
+  row.append(elem('span', 'key', label), elem('span', /^[-+]?\d+(?:\.\d+)?(?: min)?$/.test(text)?'value numeric-value':'value', text));
   return row;
 }
 function statusOf(n) {
@@ -51,7 +52,9 @@ function inspectEdge(e) {
     head.append(hr); table.append(head);
     const body=elem('tbody');
     for(const m of e.matches || []) {const row=elem('tr'); for(const v of [m.source_mz,m.target_mz,m.shift_da,m.mass_error_da]) row.append(elem('td','',number(v,5))); body.append(row);}
-    table.append(body); wrapper.append(table);
+    table.append(body);
+    const disclosure=elem('details','inspector-evidence'); disclosure.append(elem('summary','',`Matched fragment evidence · ${e.matched_peaks} pairs`));
+    const scroller=elem('div','inspector-table-scroll'); scroller.tabIndex=0; scroller.setAttribute('role','region'); scroller.setAttribute('aria-label','Matched fragment evidence table'); scroller.append(table); disclosure.append(scroller); wrapper.append(disclosure);
     wrapper.append(detailRow('Fragment tolerance (Da)',payload.metadata.scoring_parameters.scoring.fragment_tolerance_da));
   }
   wrapper.append(elem('p','caution',isExperimental()?'Calculated spectral agreement, not proof of structural identity or a transformation pathway. GNPS equivalence has not been established.':'Illustrative weight, not measured MS/MS similarity.'));
@@ -192,9 +195,9 @@ function syncSpectralPanel(){
   const ready=isExperimental() && selected.length===2 && selected.every(id=>nodesById.has(id));
   const key=ready?JSON.stringify([requestSequence,activeProfile,...selected]):null;
   if(key!==spectralContext){
-    spectralContext=key; ++spectralSequence; spectralData=null; spectralPlot=null; spectralRange=null;
+    cancelSpectralGesture(); spectralContext=key; ++spectralSequence; spectralData=null; spectralPlot=null; spectralRange=null;
     $('spectralResult').hidden=true; $('spectralExport').disabled=true; $('spectralEvidence').replaceChildren();
-    $('spectralMetrics').replaceChildren(); $('spectralRangeStatus').textContent='';
+    $('spectralMetrics').replaceChildren(); $('spectralRangeStatus').textContent=''; $('figureStatus').textContent='7.5 × 3.75 in figure. Labels are selected to avoid collisions; all evidence remains in JSON.';
     $('spectralStatus').textContent=ready && selected.every(id=>nodesById.get(id).has_msms)?
       'Choose Compare MS/MS in the inspector to calculate both cosine methods. First comparison loads the original source files.':
       'Both features must have available MS/MS spectra.';
@@ -204,7 +207,7 @@ function syncSpectralPanel(){
 }
 async function runSpectralComparison(){
   if(!spectralContext || !selected.every(id=>nodesById.get(id)?.has_msms)) return;
-  const seq=++spectralSequence, context=spectralContext;
+  cancelSpectralGesture(); const seq=++spectralSequence, context=spectralContext;
   spectralData=null; spectralPlot=null; $('spectralResult').hidden=true; $('spectralExport').disabled=true;
   $('spectralStatus').textContent='Calculating spectral comparison… Initial import may take longer than subsequent comparisons.';
   $('spectralPanel').scrollIntoView({block:'start',behavior:'smooth'});
@@ -239,15 +242,18 @@ function renderSpectralMetrics(){
     const item=elem('div','spectral-metric'); item.append(elem('small','',label),elem('strong','',value),elem('span','',note)); box.append(item);
   }
 }
-function spectrumSeries(s){
-  if($('spectralView').value==='raw') return {mz:s.raw.mz,intensity:s.raw.intensity,base:s.raw.base_peak_intensity,indices:null};
-  return {mz:s.processed.map(p=>p.mz),intensity:s.processed.map(p=>p.intensity),base:Math.max(...s.processed.map(p=>p.intensity)),indices:s.processed.map(p=>p.raw_index)};
+function spectrumSeries(s){ return SpectralFigure.series(s,$('spectralView').value); }
+function fullSpectralRange(){ return SpectralFigure.fullRange([spectrumSeries(spectralData.a),spectrumSeries(spectralData.b)]); }
+function setSpectralRange(lo,hi){
+  if(!spectralData)return;
+  const range=SpectralFigure.clampRange(lo,hi,fullSpectralRange());
+  if(!range){$('spectralRangeStatus').textContent='Enter a valid increasing nonnegative m/z range within the spectrum.';return;}
+  spectralRange=range; $('spectralMin').value=Number(range[0].toFixed(9)); $('spectralMax').value=Number(range[1].toFixed(9));
+  $('spectralRangeStatus').textContent=''; scheduleSpectralDraw();
 }
 function resetSpectralRange(){
-  if(!spectralData)return;
-  const a=spectrumSeries(spectralData.a), b=spectrumSeries(spectralData.b);
-  const max=Math.max(a.mz[a.mz.length-1],b.mz[b.mz.length-1]);
-  spectralRange=[0,Math.ceil(max*1.03) || 1]; $('spectralMin').value=spectralRange[0]; $('spectralMax').value=spectralRange[1]; $('spectralRangeStatus').textContent=''; drawSpectralPlot();
+  cancelSpectralGesture(); if(!spectralData)return;
+  setSpectralRange(...fullSpectralRange());
 }
 function renderSpectralEvidence(){
   if(!spectralData)return;
@@ -260,51 +266,71 @@ function renderSpectralEvidence(){
   for(const m of r.matches){const row=elem('tr'); for(const v of [m.source_index,number(m.source_mz,5),m.target_index,number(m.target_mz,5),number(m.shift_da,5),number(m.mass_error_da,5),number(m.contribution,6)])row.append(elem('td','',v));body.append(row);}
   table.append(body);box.append(table);
 }
+function figureColors(){
+  const style=getComputedStyle($('spectralCanvas')), color=name=>style.getPropertyValue(name).trim();
+  return {background:color('--canvas'),text:color('--canvas-text'),grid:color('--canvas-border'),a:color('--viz-slot-a'),b:color('--viz-slot-b'),accent:color('--brand-blue')};
+}
+function figureScene(width,height,range,annotations='none',publication=false){
+  return SpectralFigure.scene(spectralData,$('spectralView').value,$('spectralMethod').value,range,width,height,figureColors(),annotations,publication);
+}
 function drawSpectralPlot(){
-  if(!spectralData || !spectralRange || $('spectralPanel').hidden)return;
+  if(!spectralData || !spectralRange || $('spectralResult').hidden || $('spectralPanel').hidden)return;
   const canvas=$('spectralCanvas'), width=canvas.clientWidth, height=canvas.clientHeight;
   if(width<100 || height<100)return;
-  const ratio=window.devicePixelRatio||1; canvas.width=Math.round(width*ratio);canvas.height=Math.round(height*ratio);
-  const ctx=canvas.getContext('2d'); if(!ctx)return; ctx.scale(ratio,ratio);
-  const style=getComputedStyle(canvas), color=name=>style.getPropertyValue(name).trim();
-  const [lo,hi]=spectralRange, left=52,right=width-16,mid=height/2-6, span=(height-100)/2;
-  const x=m=>left+(m-lo)/(hi-lo)*(right-left);
-  ctx.fillStyle=color('--canvas');ctx.fillRect(0,0,width,height);
-  ctx.strokeStyle=color('--canvas-border');ctx.fillStyle=color('--canvas-text');ctx.font='11px system-ui';ctx.textAlign='center';
-  const ticks=Math.max(2,Math.floor((right-left)/85));
-  for(let i=0;i<=ticks;i++){const m=lo+(hi-lo)*i/ticks, px=x(m);ctx.beginPath();ctx.moveTo(px,28);ctx.lineTo(px,height-28);ctx.stroke();ctx.fillText(Number(m.toPrecision(5)).toString(),px,height-24);}
-  ctx.fillText('Fragment m/z',(left+right)/2,height-7);
-  ctx.save();ctx.translate(12,mid);ctx.rotate(-Math.PI/2);ctx.fillText('Relative intensity (%)',0,0);ctx.restore();
-  ctx.textAlign='right';for(const [y,t] of [[mid-span,'100'],[mid,'0'],[mid+span,'100']])ctx.fillText(t,left-8,y+4);
-  ctx.strokeStyle=color('--canvas-text');ctx.beginPath();ctx.moveTo(left,mid);ctx.lineTo(right,mid);ctx.stroke();
-  const result=spectralData.results[$('spectralMethod').value];
-  const series=[spectralData.a,spectralData.b].map(s=>spectrumSeries(s));
-  for(const [i,s] of [spectralData.a,spectralData.b].entries()){
-    const p=series[i], sign=i?1:-1, c=color(i?'--viz-slot-b':'--viz-slot-a');
-    const matched=new Map(result.matches.map(m=>[result.source===s.id?m.source_index:m.target_index,m.shift_da!==0]));
-    ctx.strokeStyle=c;ctx.fillStyle=c;ctx.textAlign='left';ctx.fillText(`${i?'B':'A'}: ${s.id}`,left,i?height-41:18);
-    ctx.save();ctx.beginPath();ctx.rect(left,24,right-left,height-48);ctx.clip();
-    for(const kind of ['unmatched','direct','shifted']){
-      ctx.lineWidth=kind==='unmatched'?1:2.5;ctx.globalAlpha=kind==='unmatched'?.65:1;ctx.setLineDash(kind==='shifted'?[4,3]:[]);ctx.beginPath();
-      for(let j=0;j<p.mz.length;j++){
-        if(p.mz[j]<lo || p.mz[j]>hi)continue;
-        const idx=p.indices?p.indices[j]:j;const k=matched.has(idx)?matched.get(idx)?'shifted':'direct':'unmatched';if(k!==kind)continue;
-        const px=x(p.mz[j]);ctx.moveTo(px,mid);ctx.lineTo(px,mid+sign*span*(p.intensity[j]/p.base));
-      }ctx.stroke();
-    }ctx.restore();
-  }
-  spectralPlot={left,right,mid,lo,hi,series};
+  const ratio=window.devicePixelRatio||1;canvas.width=Math.round(width*ratio);canvas.height=Math.round(height*ratio);
+  const ctx=canvas.getContext('2d');if(!ctx)return;ctx.scale(canvas.width/width,canvas.height/height);
+  const scene=figureScene(width,height,spectralRange);SpectralFigure.draw(ctx,scene);spectralPlot=scene.geometry;
 }
-$('spectralMethod').addEventListener('change',()=>{renderSpectralEvidence();drawSpectralPlot();});
+let spectralFrame=0, spectralDrag=null;
+function scheduleSpectralDraw(){if(!spectralFrame)spectralFrame=requestAnimationFrame(()=>{spectralFrame=0;drawSpectralPlot();});}
+function cancelSpectralGesture(){
+  if(spectralDrag){const id=spectralDrag.id;spectralDrag=null;const c=$('spectralCanvas');if(c.hasPointerCapture(id))c.releasePointerCapture(id);}
+  $('spectralSelection').hidden=true;
+}
+function zoomSpectrum(factor,anchor){if(!spectralRange)return;const [lo,hi]=spectralRange;const pivot=anchor??(lo+hi)/2;setSpectralRange(pivot+(lo-pivot)*factor,pivot+(hi-pivot)*factor);}
+function panSpectrum(fraction){if(!spectralRange)return;const [lo,hi]=spectralRange,delta=(hi-lo)*fraction;setSpectralRange(lo+delta,hi+delta);}
+$('spectralMethod').addEventListener('change',()=>{cancelSpectralGesture();renderSpectralEvidence();scheduleSpectralDraw();});
 $('spectralView').addEventListener('change',resetSpectralRange);
+$('spectralGesture').addEventListener('change',()=>{cancelSpectralGesture();$('spectralCanvas').classList.toggle('pan-mode',$('spectralGesture').value==='pan');});
 $('spectralReset').addEventListener('click',resetSpectralRange);
+$('spectralZoomIn').addEventListener('click',()=>zoomSpectrum(.5));$('spectralZoomOut').addEventListener('click',()=>zoomSpectrum(2));
+$('spectralPanLeft').addEventListener('click',()=>panSpectrum(-.25));$('spectralPanRight').addEventListener('click',()=>panSpectrum(.25));
 $('spectralZoom').addEventListener('click',()=>{
-  if(!spectralData)return;const lo=$('spectralMin').valueAsNumber,hi=$('spectralMax').valueAsNumber;
-  if(!Number.isFinite(lo)||!Number.isFinite(hi)||lo<0||hi<=lo||!Number.isFinite(hi-lo)){ $('spectralRangeStatus').textContent='Enter a valid increasing nonnegative m/z range.';return; }
-  spectralRange=[lo,hi];$('spectralRangeStatus').textContent='';drawSpectralPlot();
+  cancelSpectralGesture(); if(!spectralData)return;const lo=$('spectralMin').valueAsNumber,hi=$('spectralMax').valueAsNumber;
+  if(!Number.isFinite(lo)||!Number.isFinite(hi)||lo<0||hi<=lo){$('spectralRangeStatus').textContent='Enter a valid increasing nonnegative m/z range.';return;}
+  setSpectralRange(lo,hi);
 });
+const plotCanvas=$('spectralCanvas');
+function plotX(event){return event.clientX-plotCanvas.getBoundingClientRect().left;}
+plotCanvas.addEventListener('pointerdown',event=>{
+  if(!spectralData||!spectralPlot||!spectralRange||event.button!==0||!event.isPrimary)return;
+  if(spectralFrame)drawSpectralPlot();
+  const p=spectralPlot,x=plotX(event);if(x<p.left||x>p.right)return;
+  cancelSpectralGesture();spectralDrag={id:event.pointerId,x,range:[...spectralRange],geometry:p,context:spectralContext,sequence:spectralSequence,mode:$('spectralGesture').value};
+  plotCanvas.setPointerCapture(event.pointerId);
+});
+plotCanvas.addEventListener('pointermove',event=>{
+  const d=spectralDrag;if(!d||d.id!==event.pointerId)return;
+  const p=d.geometry,x=Math.max(p.left,Math.min(p.right,plotX(event)));
+  if(d.mode==='pan'){const delta=(d.x-x)/(p.right-p.left)*(d.range[1]-d.range[0]);setSpectralRange(d.range[0]+delta,d.range[1]+delta);}
+  else {const box=$('spectralSelection');box.hidden=false;box.style.left=`${Math.min(d.x,x)}px`;box.style.width=`${Math.abs(d.x-x)}px`;box.style.height=`${plotCanvas.clientHeight}px`;}
+});
+plotCanvas.addEventListener('pointerup',event=>{
+  const d=spectralDrag;if(!d||d.id!==event.pointerId)return;
+  const p=d.geometry,x=Math.max(p.left,Math.min(p.right,plotX(event)));cancelSpectralGesture();
+  if(d.mode==='zoom'&&d.context===spectralContext&&d.sequence===spectralSequence&&Math.abs(x-d.x)>=5){
+    const m=px=>d.range[0]+(px-p.left)/(p.right-p.left)*(d.range[1]-d.range[0]);setSpectralRange(m(Math.min(x,d.x)),m(Math.max(x,d.x)));
+  }
+});
+plotCanvas.addEventListener('pointercancel',cancelSpectralGesture);plotCanvas.addEventListener('lostpointercapture',cancelSpectralGesture);
+plotCanvas.addEventListener('dblclick',resetSpectralRange);
+plotCanvas.addEventListener('wheel',event=>{
+  if(!event.ctrlKey||!spectralPlot||!spectralRange||!spectralData)return;
+  const p=spectralPlot,x=plotX(event);if(x<p.left||x>p.right)return;
+  event.preventDefault();cancelSpectralGesture();const [lo,hi]=spectralRange;zoomSpectrum(Math.exp(Math.max(-1,Math.min(1,event.deltaY*(event.deltaMode===1?.04:.002)))),lo+(x-p.left)/(p.right-p.left)*(hi-lo));
+},{passive:false});
 $('spectralCanvas').addEventListener('mousemove',event=>{
-  if(!spectralPlot)return;const r=$('spectralCanvas').getBoundingClientRect(),p=spectralPlot,px=event.clientX-r.left;
+  if(!spectralPlot||spectralDrag)return;const r=$('spectralCanvas').getBoundingClientRect(),p=spectralPlot,px=event.clientX-r.left;
   if(px<p.left||px>p.right)return;
   const side=event.clientY-r.top>p.mid?1:0,s=p.series[side],mass=p.lo+(px-p.left)/(p.right-p.left)*(p.hi-p.lo);
   let l=0,h=s.mz.length;while(l<h){const mid=(l+h)>>1;if(s.mz[mid]<mass)l=mid+1;else h=mid;}
@@ -313,8 +339,19 @@ $('spectralCanvas').addEventListener('mousemove',event=>{
   const i=indices[0];$('spectralHover').textContent=`${side?'B':'A'} · raw index ${s.indices?s.indices[i]:i} · m/z ${number(s.mz[i],5)} · intensity ${number(s.intensity[i],3)} · ${number(100*(s.intensity[i]/s.base),2)}%`;
 });
 $('spectralCanvas').addEventListener('mouseleave',()=>{$('spectralHover').textContent='Hover over a peak to inspect its m/z and intensity.';});
-window.addEventListener('resize',drawSpectralPlot);
-if(typeof ResizeObserver!=='undefined')new ResizeObserver(drawSpectralPlot).observe($('spectralCanvas'));
+window.addEventListener('resize',scheduleSpectralDraw);
+if(typeof ResizeObserver!=='undefined')new ResizeObserver(scheduleSpectralDraw).observe($('spectralCanvas'));
+function publicationScene(){return figureScene(900,450,$('figureExtent').value==='full'?fullSpectralRange():spectralRange,$('figureAnnotations').value,true);}
+function figureFilename(){return `wooster-${spectralData.a.id}-${spectralData.b.id}-${spectralData.preprocessing_profile}-${$('spectralView').value}-${$('spectralMethod').value}`.replace(/[^a-zA-Z0-9._-]/g,'_');}
+$('figurePng').addEventListener('click',async()=>{
+  if(!spectralData||!spectralRange)return;const name=figureFilename(),scene=publicationScene(),dpi=Number($('figureDpi').value),sequence=spectralSequence;
+  $('figurePng').disabled=true;$('figureStatus').textContent='Rendering annotated figure…';
+  try{const blob=await SpectralFigure.png(scene,dpi);if(sequence!==spectralSequence)return;const url=URL.createObjectURL(blob),a=elem('a');a.href=url;a.download=name+'.png';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);$('figureStatus').textContent=`PNG exported: ${7.5*dpi} × ${3.75*dpi} px · ${dpi} DPI · ${scene.labelCount} peak labels.`;}
+  catch(error){if(sequence===spectralSequence)$('figureStatus').textContent=`Figure export failed: ${error.message}`;}finally{$('figurePng').disabled=false;}
+});
+$('figurePdf').addEventListener('click',()=>{
+  if(!spectralData||!spectralRange)return;try{SpectralFigure.printFigure(publicationScene(),figureFilename());$('figureStatus').textContent='Print figure opened. Choose Save as PDF at 100% scale and disable browser headers/footers.';}catch(error){$('figureStatus').textContent=`PDF preview failed: ${error.message}`;}
+});
 $('spectralExport').addEventListener('click',()=>{
   if(!spectralData)return;
   const blob=new Blob([JSON.stringify({...spectralData,display_context:{min_similarity:appliedThreshold,method:$('spectralMethod').value,spectrum_view:$('spectralView').value,mz_range:spectralRange}},null,2)],{type:'application/json'});
