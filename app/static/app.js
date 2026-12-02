@@ -4,6 +4,8 @@ let cy, payload, requestSequence = 0, selected = [], nextSlot = 0, focusId = nul
 let nodesById = new Map(), degree = new Map(), visibleEdges = [], baseEdges = new Map();
 const $ = id => document.getElementById(id);
 const slider = $('similaritySlider'), search = $('nodeSearch'), mode = $('datasetMode');
+const profileMode = $('profileMode');
+let activeProfile = null, catalogReady = false, appliedThreshold = null;
 const isExperimental = () => payload?.metadata.experimental === true;
 const thresholdText = value => Number(value).toFixed(Math.max(2, (String(value).split('.')[1] || '').length));
 const number = (v, places = 4) => Number.isFinite(v) ? v.toFixed(places) : 'Not available';
@@ -84,7 +86,7 @@ function selectFeature(id) {
 }
 function updateView(fit=false) {
   if(!payload) return;
-  const threshold=Number(slider.value); $('thresholdValue').textContent=thresholdText(threshold);
+  const threshold=Number(slider.value); appliedThreshold=threshold; $('thresholdValue').textContent=thresholdText(threshold);
   visibleEdges=payload.edges.filter(e=>e.score>=threshold);
   degree=new Map(payload.nodes.map(n=>[n.id,0]));
   const parent=new Map(payload.nodes.map(n=>[n.id,n.id]));
@@ -143,30 +145,65 @@ function searchFeatures() {
 }
 async function loadMode() {
   const sequence=++requestSequence; const experimental=mode.value==='experimental';
+  const requestedProfile=experimental?profileMode.value:null;
+  activeProfile=null; appliedThreshold=null;
+  $('profileField').hidden=!experimental; profileMode.disabled=!experimental || !catalogReady;
   if(cy){cy.destroy();cy=undefined;} payload=null;selected=[];nextSlot=0;focusId=null;nodesById=new Map();baseEdges=new Map();degree=new Map();visibleEdges=[];
   $('exportBtn').disabled=true;slider.disabled=true;search.disabled=true;search.value='';$('searchResults').hidden=true;$('nodeHover').hidden=true;
   $('datasetBadge').textContent=experimental?'● EXPERIMENTAL':'● SYNTHETIC DATA';
   $('datasetNotice').textContent='Loading selected dataset…';$('graphSummary').textContent='';for(const id of ['statFeatures','statEdges','statComponents','statAnnotated']) $(id).textContent='—';
   $('network').replaceChildren(elem('div','graph-loading','Loading network…'));showEmptyInspector();renderComparison();
   try {
-    const response=await fetch(experimental?'/api/experimental/network':'/api/network?min_similarity=0.30');
+    if(experimental && !requestedProfile) throw new Error('No saved experimental profile is available. Build an artifact and reload the page.');
+    const response=await fetch(experimental?`/api/experimental/network?profile=${encodeURIComponent(requestedProfile)}`:'/api/network?min_similarity=0.30');
     const data=await response.json(); if(!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
     if(sequence!==requestSequence) return;
-    payload=data; nodesById=new Map(data.nodes.map(n=>[n.id,n])); baseEdges=new Map(data.edges.map(e=>[pairKey(e.source,e.target),e]));
+    payload=data; activeProfile=requestedProfile; nodesById=new Map(data.nodes.map(n=>[n.id,n])); baseEdges=new Map(data.edges.map(e=>[pairKey(e.source,e.target),e]));
     const floor=experimental?data.metadata.candidate_score_floor_exclusive:0.30;
     slider.min=String(floor);slider.max='1';slider.step=Math.abs(floor*100-Math.round(floor*100))<1e-9?'0.01':'any';slider.value=String(experimental?floor:0.60);
     $('datasetNotice').textContent=experimental?`Experimental: ${data.metadata.dataset}. Preprocessing: ${data.metadata.preprocessing_profile || data.metadata.scoring_parameters?.preprocessing_profile || 'wooster-centered-v1 (legacy)'}. Independently computed spectral relationships; MS-DIAL candidate labels are unconfirmed. GNPS parity not established. Cutoff filters the saved graph only (floor ${floor}); lower cutoffs require rescoring.`:'Synthetic demonstration: all features and weights are illustrative, not measured MS/MS relationships.';
     initGraph();updateView(true);$('exportBtn').disabled=false;slider.disabled=false;search.disabled=false;
   } catch(error) {
     if(sequence!==requestSequence) return;
-    payload=null; $('datasetNotice').textContent=`Cannot load ${experimental?'experimental':'synthetic'} dataset: ${error.message}`;
+    payload=null; activeProfile=null; $('datasetNotice').textContent=`Cannot load ${experimental?'experimental':'synthetic'} dataset: ${error.message}`;
     $('network').replaceChildren(elem('div','graph-loading','Dataset unavailable. Rebuild the experimental artifact or explicitly select Synthetic demo.'));
   }
 }
 slider.addEventListener('input',()=>{$('thresholdValue').textContent=thresholdText(slider.value);});
 slider.addEventListener('change',()=>{updateView(false);showEmptyInspector();searchFeatures();});
-search.addEventListener('input',searchFeatures); mode.addEventListener('change',loadMode);
+search.addEventListener('input',searchFeatures); mode.addEventListener('change',loadMode); profileMode.addEventListener('change',loadMode);
 $('clearComparison').addEventListener('click',()=>{selected=[];nextSlot=0;focusId=null;showEmptyInspector();updateView(false);});
 $('resetViewBtn').addEventListener('click',()=>{if(cy&&cy.elements(':visible').length)cy.fit(cy.elements(':visible'),40);});
-$('exportBtn').addEventListener('click',()=>{if(payload)window.location.href=`${isExperimental()?'/api/experimental/network/export':'/api/network/export'}?min_similarity=${encodeURIComponent(slider.value)}`;});
-(async()=>{try{const r=await fetch('/api/health');if(r.ok){const h=await r.json();mode.value=h.experimental_available?'experimental':'synthetic';}}catch(_){mode.value='experimental';}loadMode();})();
+$('exportBtn').addEventListener('click',()=>{
+  if(!payload) return;
+  const params=new URLSearchParams({min_similarity:String(appliedThreshold)});
+  if(isExperimental() && activeProfile) params.set('profile',activeProfile);
+  window.location.href=`${isExperimental()?'/api/experimental/network/export':'/api/network/export'}?${params}`;
+});
+(async()=>{
+  try {
+    const r=await fetch('/api/experimental/profiles',{cache:'no-store'});
+    if(!r.ok) throw new Error(`HTTP ${r.status}`);
+    const catalog=await r.json();
+    profileMode.replaceChildren();
+    for(const item of catalog.profiles){
+      const option=elem('option','',item.label+(item.available?'':' — not built'));
+      option.value=item.id; option.disabled=!item.available && item.id!==catalog.default_profile;
+      profileMode.append(option);
+    }
+    if(catalog.default_profile) profileMode.value=catalog.default_profile;
+    else { const option=elem('option','','No saved profile available'); option.value=''; profileMode.prepend(option); profileMode.value=''; }
+    catalogReady=true;
+    mode.value=catalog.default_profile?'experimental':'synthetic';
+    mode.disabled=false;
+    loadMode();
+  } catch(error){
+    mode.disabled=false; mode.value='experimental';
+    profileMode.replaceChildren(); profileMode.append(elem('option','','Profile catalog unavailable'));
+    profileMode.value=''; profileMode.disabled=true;
+    $('datasetBadge').textContent='● EXPERIMENTAL';
+    $('datasetNotice').textContent=`Cannot discover saved profiles: ${error.message}. Reload or explicitly select Synthetic demo.`;
+    $('network').replaceChildren(elem('div','graph-loading','Profile catalog unavailable.'));
+    $('exportBtn').disabled=true; slider.disabled=true; search.disabled=true;
+  }
+})();

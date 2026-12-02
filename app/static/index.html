@@ -37,7 +37,7 @@
       <div class="page-content">
         <div class="heading-row">
           <div><div class="eyebrow">MOLECULAR NETWORK EXPLORER</div><h1>Explore spectral relationships<span class="period">.</span></h1><p class="lead">Investigate feature-level connections, explore similarity thresholds, and inspect underlying metadata.</p></div>
-          <div class="dataset-controls"><label for="datasetMode">Dataset</label><select id="datasetMode"><option value="experimental">Experimental</option><option value="synthetic">Synthetic demo</option></select><button class="button-primary" id="exportBtn" type="button"><span>⇩</span> Export network JSON</button></div>
+          <div class="dataset-controls"><div class="dataset-field"><label for="datasetMode">Dataset</label><select id="datasetMode" disabled><option value="experimental">Experimental</option><option value="synthetic">Synthetic demo</option></select></div><div class="dataset-field" id="profileField"><label for="profileMode">Preprocessing profile</label><select id="profileMode" disabled><option value="">Loading profiles…</option></select></div><button class="button-primary" id="exportBtn" disabled type="button"><span>⇩</span> Export network JSON</button></div>
         </div>
         <div class="notice" id="datasetNotice" role="status"><strong>Demo environment</strong> · All features and edge weights are synthetic. No MS-DIAL files have been imported and no experimental MS/MS cosine scores have been calculated.</div>
         <section class="stats-grid" aria-label="Graph summary">

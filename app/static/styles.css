@@ -697,3 +697,14 @@ input[type=range] {
 @media print {
   .theme-control { display: none; }
 }
+
+/* Saved preprocessing profiles are independent of the scientific canvas. */
+.dataset-controls { align-items: flex-end; }
+.dataset-field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.dataset-field select { max-width: 100%; min-height: 38px; font: inherit; font-size: 13px; }
+.dataset-field select:disabled { color: var(--muted); background: var(--surface-subtle); }
+@media (max-width: 700px) {
+  .dataset-controls { width: 100%; }
+  .dataset-field { flex: 1 1 190px; }
+  .dataset-controls .button-primary { flex: 1 1 auto; }
+}
